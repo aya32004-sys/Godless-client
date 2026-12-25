@@ -1,0 +1,46 @@
+name: build
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  mod:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.8.2'
+      - run: javac -d out mod/src/main/java/com/godless/Core.java mod/test/CoreTest.java && java -cp out CoreTest
+      - run: gradle -p mod build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GodlessMod-jar
+          path: mod/build/libs/godless-1.0.0.jar
+          if-no-files-found: error
+  windows:
+    needs: mod
+    if: ${{ !cancelled() }}   # still build the launcher when the mod fails
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - if: needs.mod.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: GodlessMod-jar
+          path: modjar
+      - shell: pwsh
+        run: |
+          $extra = @()
+          if (Test-Path modjar/godless-1.0.0.jar) { $extra += "-DGODLESS_MOD_JAR=modjar/godless-1.0.0.jar" }
+          cmake -S . -B build -A x64 @extra
+      - run: cmake --build build --config Release
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GodlessClient-exe
+          path: build/Release/GodlessClient.exe
+          if-no-files-found: error
